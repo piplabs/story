@@ -99,6 +99,7 @@ var requiredHandlers = []string{
 	"terence",
 	"horace",
 	"v1.8.1",
+	"frontinus",
 }
 
 func TestEveryCompletedUpgradeStillHasAHandler(t *testing.T) {

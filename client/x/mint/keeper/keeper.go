@@ -26,6 +26,13 @@ type Keeper struct {
 
 	Schema collections.Schema
 	Params collections.Item[types.Params]
+
+	ExtraEmissionStartTime       collections.Item[int64]
+	ExtraEmissionEndTime         collections.Item[int64]
+	ExtraEmissionCap             collections.Item[math.Int]
+	ExtraEmissionPerBlockCeiling collections.Item[math.Int]
+	ExtraEmissionMinted          collections.Item[math.Int]
+	ExtraEmissionLastBlockTime   collections.Item[int64]
 }
 
 // NewKeeper creates a new mint Keeper instance.
@@ -50,6 +57,18 @@ func NewKeeper(
 		bankKeeper:       bk,
 		feeCollectorName: feeCollectorName,
 		Params:           collections.NewItem(sb, types.ParamsKey, "params", codec.CollValue[types.Params](cdc)),
+		ExtraEmissionStartTime: collections.NewItem(
+			sb, types.ExtraEmissionStartTimeKey, "extra_emission_start_time", collections.Int64Value),
+		ExtraEmissionEndTime: collections.NewItem(
+			sb, types.ExtraEmissionEndTimeKey, "extra_emission_end_time", collections.Int64Value),
+		ExtraEmissionCap: collections.NewItem(
+			sb, types.ExtraEmissionCapKey, "extra_emission_cap", sdk.IntValue),
+		ExtraEmissionPerBlockCeiling: collections.NewItem(
+			sb, types.ExtraEmissionPerBlockCeilingKey, "extra_emission_per_block_ceiling", sdk.IntValue),
+		ExtraEmissionMinted: collections.NewItem(
+			sb, types.ExtraEmissionMintedKey, "extra_emission_minted", sdk.IntValue),
+		ExtraEmissionLastBlockTime: collections.NewItem(
+			sb, types.ExtraEmissionLastBlockTimeKey, "extra_emission_last_block_time", collections.Int64Value),
 	}
 
 	schema, err := sb.Build()

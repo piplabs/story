@@ -8,6 +8,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/telemetry"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	frontinusparams "github.com/piplabs/story/client/app/upgrades/frontinus/params"
 	"github.com/piplabs/story/client/app/upgrades/seneca"
 	"github.com/piplabs/story/client/x/evmstaking/types"
 	"github.com/piplabs/story/lib/errors"
@@ -63,17 +64,14 @@ func (k *Keeper) EndBlock(ctx context.Context) (abci.ValidatorUpdates, error) {
 	return valUpdates, nil
 }
 
-// applyDeferredMaxValidatorsChange sets MaxValidators at the exact seneca
-// upgrade height. This is a no-op for chains that have not registered Seneca
-// in their upgrade history.
+// applyDeferredMaxValidatorsChange sets MaxValidators at the exact height of an
+// upgrade that lowers it. This is a no-op for chains that have not registered
+// such an upgrade in their upgrade history.
 func (k *Keeper) applyDeferredMaxValidatorsChange(ctx context.Context) error {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	senecaHeight, err := netconf.GetUpgradeHeight(sdkCtx.ChainID(), netconf.Seneca)
-	if err != nil {
-		return nil // Seneca not registered for this chain — skip
-	}
 
-	if sdkCtx.BlockHeight() != senecaHeight {
+	newMaxValidators, ok := deferredMaxValidatorsAt(sdkCtx.ChainID(), sdkCtx.BlockHeight())
+	if !ok {
 		return nil
 	}
 
@@ -82,16 +80,38 @@ func (k *Keeper) applyDeferredMaxValidatorsChange(ctx context.Context) error {
 		return errors.Wrap(err, "get staking params for max validators change")
 	}
 
-	if params.MaxValidators <= seneca.NewMaxValidators {
+	// Only lowers the set. A target above the current value is skipped without
+	// an error, so an upgrade that raises MaxValidators must change this guard
+	// or it silently does nothing.
+	if params.MaxValidators <= newMaxValidators {
 		return nil
 	}
 
-	params.MaxValidators = seneca.NewMaxValidators
+	params.MaxValidators = newMaxValidators
 	if err := k.stakingKeeper.SetParams(ctx, params); err != nil {
 		return errors.Wrap(err, "set staking params for max validators change")
 	}
 
-	log.Info(ctx, "Applied deferred MaxValidators reduction", "max_validators", seneca.NewMaxValidators)
+	log.Info(ctx, "Applied deferred MaxValidators reduction", "max_validators", newMaxValidators)
 
 	return nil
+}
+
+// deferredMaxValidatorsAt returns the MaxValidators that an upgrade registered
+// at this height sets.
+func deferredMaxValidatorsAt(chainID string, height int64) (uint32, bool) {
+	for _, u := range []struct {
+		name          string
+		maxValidators uint32
+	}{
+		{netconf.Seneca, seneca.NewMaxValidators},
+		{netconf.Frontinus, frontinusparams.NewMaxValidators},
+	} {
+		upgradeHeight, err := netconf.GetUpgradeHeight(chainID, u.name)
+		if err == nil && upgradeHeight == height {
+			return u.maxValidators, true
+		}
+	}
+
+	return 0, false
 }

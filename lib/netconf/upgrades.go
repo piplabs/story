@@ -19,6 +19,8 @@ const (
 	V181   = "v1.8.1"
 
 	Seneca = "seneca"
+
+	Frontinus = "frontinus"
 )
 
 var (
@@ -31,17 +33,19 @@ type UpgradeMap map[string]int64
 // UpgradeHistories are the map of histories for each network.
 var UpgradeHistories = map[string]UpgradeMap{
 	TestChainID: {
-		V121:    10,
-		Terence: 50,
-		V142:    50,
-		Horace:  100,
-		Seneca:  300,
+		V121:      10,
+		Terence:   50,
+		V142:      50,
+		Horace:    100,
+		Seneca:    300,
+		Frontinus: 500,
 	},
 	LocalChainID: {
-		V121:    0,
-		Terence: 50,
-		V142:    50,
-		Horace:  100,
+		V121:      0,
+		Terence:   50,
+		V142:      50,
+		Horace:    100,
+		Frontinus: 200,
 	},
 	StoryLocalnetID: {
 		V121:    0,
@@ -51,6 +55,8 @@ var UpgradeHistories = map[string]UpgradeMap{
 		// The e2e drives the fork from this height, so the harness and this
 		// value have to agree.
 		V181: 130,
+		// Past V181 so the e2e can run both forks back to back.
+		Frontinus: 200,
 	},
 	AeneidChainID: {
 		Virgil:   345158,
@@ -69,6 +75,8 @@ var UpgradeHistories = map[string]UpgradeMap{
 		// when the chain later reached this height ScheduleUpgrade would reject
 		// the already-completed name and scheduleForkUpgrade would panic.
 		V181: 25840000,
+		// Must match the v1.8.x line, whose binary halts here.
+		Frontinus: 28080000,
 	},
 	StoryChainID: {
 		Virgil:   809988,
@@ -79,6 +87,8 @@ var UpgradeHistories = map[string]UpgradeMap{
 		V142:     11784600,
 		Horace:   13780500,
 		Seneca:   18173000,
+		// Must match the v1.8.x line, whose binary halts here.
+		Frontinus: 26488000,
 	},
 }
 
@@ -148,4 +158,13 @@ func IsSeneca(chainID string, blockNumber int64) (bool, error) {
 	}
 
 	return blockNumber >= senecaBlock, nil
+}
+
+func IsFrontinus(chainID string, blockNumber int64) (bool, error) {
+	frontinusBlock, err := GetUpgradeHeight(chainID, Frontinus)
+	if err != nil {
+		return false, err
+	}
+
+	return blockNumber >= frontinusBlock, nil
 }

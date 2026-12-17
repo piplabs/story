@@ -22,6 +22,7 @@ import (
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
 
 	"github.com/piplabs/story/client/app/keepers"
+	frontinus "github.com/piplabs/story/client/app/upgrades/frontinus"
 	"github.com/piplabs/story/client/comet"
 	evmenginekeeper "github.com/piplabs/story/client/x/evmengine/keeper"
 	evmstakingkeeper "github.com/piplabs/story/client/x/evmstaking/keeper"
@@ -29,6 +30,7 @@ import (
 	"github.com/piplabs/story/lib/buildinfo"
 	"github.com/piplabs/story/lib/errors"
 	"github.com/piplabs/story/lib/ethclient"
+	"github.com/piplabs/story/lib/netconf"
 
 	_ "cosmossdk.io/api/cosmos/tx/config/v1"                // import for side-effects
 	_ "cosmossdk.io/x/evidence"                             // import for side-effects
@@ -144,6 +146,14 @@ func newApp(
 			return nil, errors.Wrap(err, "set module version map")
 		}
 
+		// Apply runtime fork flags during InitChain. ctx.BlockHeight() is 0
+		// here (cosmos-sdk 0.50.x: the header height is updated to InitialHeight
+		// in a defer AFTER the InitChainer returns). All production chains have
+		// Frontinus > 0, so IsFrontinus(chainID, 0) is false and cubic stays OFF for
+		// InitGenesis — matching the cubic=OFF state a sync-from-genesis node
+		// would observe before its first PreBlocker call.
+		app.applyRuntimeForkFlags(ctx)
+
 		return app.InitChainer(ctx, req)
 	})
 
@@ -181,7 +191,68 @@ func (a *App) PreBlocker(ctx sdk.Context, _ *abci.RequestFinalizeBlock) (*sdk.Re
 		return nil, errors.Wrap(err, "module manager preblocker")
 	}
 
+	// Apply runtime fork flags driven by netconf upgrade heights.
+	//
+	// IMPORTANT: this MUST run AFTER ModuleManager.PreBlock so that, at the
+	// Frontinus upgrade height H, the v1.9.0 upgrade handler (which runs inside
+	// PreBlock via x/upgrade) executes against the keeper with cubic=OFF.
+	// The handler is responsible for re-writing every existing delegation's
+	// RewardsShares using the cubic formula explicitly (recalculateCubicWeights);
+	// we do NOT want the SDK's own internal mutations (WithdrawDelegationRewards,
+	// SetDelegation, etc. invoked transitively from the handler) to consult the
+	// cubic flag mid-migration. Cubic is then enabled for the BeginBlock that
+	// runs after PreBlock at the SAME height H, so all post-upgrade reward
+	// computations on block H see cubic semantics.
+	//
+	// Rolling-upgrade / replay invariant: applyRuntimeForkFlags is a pure
+	// function of (chain id, block height). Same inputs ⇒ same in-memory
+	// cubic flag, so every validator (and every genesis-replay node) computes
+	// identical state.
+	a.applyRuntimeForkFlags(ctx)
+
 	return res, nil
+}
+
+// applyRuntimeForkFlags re-asserts in-memory feature flags driven by netconf
+// upgrade heights. It must be called from PreBlocker on every block (idempotent)
+// so the staking and distribution keepers' flags stay aligned with the fork
+// state without any KV-store persistence.
+//
+//   - v1.9.0 activates the cubic staking weight formula. Once the chain
+//     height crosses Frontinus, the staking keeper is told to use the cubic
+//     formula and the IP-denomination scale for RewardsTokens calculation.
+//   - v1.9.0 also turns on the zero-safe rewards conversions in the
+//     distribution keeper, so zero rewards shares convert to zero even on a
+//     zero-weight validator.
+//
+// Rolling-upgrade contract: this function MUST be a pure function of
+// (chain id, block height). A v1.9.0 binary syncing from genesis is expected
+// to reproduce every pre-Frontinus block byte-identically to how the pre-Frontinus
+// binary did, which means cubic must be OFF during the replay of those
+// blocks. The same logic applies during a rolling upgrade where validators
+// run the new binary before the upgrade height is reached.
+//
+// Beyond replay determinism, the cubic flag also gates conditional KV reads
+// on the consensus path in the staking keeper (cubicAwareRewardsSharesRemoval
+// and SlashRedelegation read GetTokenTypeInfo / GetPeriodInfo / GetValidator
+// in the cubic branch and not in the linear branch). Any node whose flag is
+// sourced from a non-deterministic input (CLI argument, app.toml, environment
+// variable, runtime feature flag) would consume different gas on those reads
+// and produce a divergent TxResults / LastResultsHash. Do not introduce such
+// inputs; keep netconf.IsFrontinus the sole driver.
+func (a *App) applyRuntimeForkFlags(ctx sdk.Context) {
+	isFrontinus, err := netconf.IsFrontinus(ctx.ChainID(), ctx.BlockHeight())
+	if err != nil {
+		// Unknown chain ID (test fixtures, ad-hoc devnets without a Frontinus
+		// entry in UpgradeHistories): default to the pre-Frontinus / legacy
+		// configuration so we never accidentally activate cubic on a chain
+		// that has no upgrade plan. This matches the legacy fall-through
+		// used by IsV121 / IsTerence / IsV142 elsewhere.
+		isFrontinus = false
+	}
+
+	a.Keepers.StakingKeeper.SetCubicWeightConfig(isFrontinus, frontinus.CubicWeightScale)
+	a.Keepers.DistrKeeper.SetZeroSafeRewardsConversionEnabled(isFrontinus)
 }
 
 func (App) LegacyAmino() *codec.LegacyAmino {

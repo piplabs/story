@@ -37,6 +37,8 @@ import (
 	authcodec "github.com/cosmos/cosmos-sdk/x/auth/codec"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
+	frontinusparams "github.com/piplabs/story/client/app/upgrades/frontinus/params"
+	"github.com/piplabs/story/client/app/upgrades/seneca"
 	estestutil "github.com/piplabs/story/client/x/evmstaking/testutil"
 	"github.com/piplabs/story/client/x/evmstaking/types"
 	"github.com/piplabs/story/lib/ethclient"
@@ -158,6 +160,64 @@ func TestDeferredMaxValidatorsChange_EndToEnd(t *testing.T) {
 	bonded, err = sk.GetBondedValidatorsByPower(ctx)
 	require.NoError(t, err)
 	require.Len(t, bonded, 21, "post: exactly 21 bonded")
+
+	// Step 4: v1.9.0 lowers it again on top of seneca
+	ctx = sdk.UnwrapSDKContext(ctx).WithBlockHeight(500) // TestChainID Frontinus = 500
+	require.NoError(t, esk.applyDeferredMaxValidatorsChange(ctx))
+
+	p, err = sk.GetParams(ctx)
+	require.NoError(t, err)
+	require.Equal(t, frontinusparams.NewMaxValidators, p.MaxValidators)
+
+	updates, err = sk.ApplyAndReturnValidatorSetUpdates(ctx)
+	require.NoError(t, err)
+	require.Len(t, updates, 21-int(frontinusparams.NewMaxValidators))
+
+	bonded, err = sk.GetBondedValidatorsByPower(ctx)
+	require.NoError(t, err)
+	require.Len(t, bonded, int(frontinusparams.NewMaxValidators))
+}
+
+// deferredMaxValidatorsAt returns the first match, so two reductions registered
+// at the same height on one chain would silently drop the later one.
+func TestDeferredMaxValidatorsHeightsDoNotCollide(t *testing.T) {
+	t.Parallel()
+
+	for chainID, upgrades := range netconf.UpgradeHistories {
+		senecaHeight, senecaOK := upgrades[netconf.Seneca]
+		frontinusHeight, frontinusOK := upgrades[netconf.Frontinus]
+		if senecaOK && frontinusOK {
+			require.NotEqualf(t, senecaHeight, frontinusHeight, "%s registers seneca and v1.9.0 at the same height", chainID)
+		}
+	}
+}
+
+func TestDeferredMaxValidatorsAt(t *testing.T) {
+	t.Parallel()
+
+	tcs := []struct {
+		name    string
+		chainID string
+		height  int64
+		want    uint32
+		wantOK  bool
+	}{
+		{"seneca height", netconf.TestChainID, 300, seneca.NewMaxValidators, true},
+		{"v1.9.0 height", netconf.TestChainID, 500, frontinusparams.NewMaxValidators, true},
+		{"between upgrades", netconf.TestChainID, 350, 0, false},
+		{"localnet v1.9.0 height", netconf.StoryLocalnetID, 200, frontinusparams.NewMaxValidators, true},
+		{"unknown chain", "unknown-chain", 400, 0, false},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := deferredMaxValidatorsAt(tc.chainID, tc.height)
+			require.Equal(t, tc.wantOK, ok)
+			require.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestDeferredMaxValidatorsChange_NotUpgradeHeight(t *testing.T) {
