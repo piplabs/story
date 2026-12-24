@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"github.com/piplabs/story/client/app/upgrades/horace"
 
 	storetypes "cosmossdk.io/store/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
@@ -11,9 +10,12 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	"github.com/piplabs/story/client/app/upgrades"
+	"github.com/piplabs/story/client/app/upgrades/frontinus"
+	"github.com/piplabs/story/client/app/upgrades/horace"
 	"github.com/piplabs/story/client/app/upgrades/polybius"
 	"github.com/piplabs/story/client/app/upgrades/terence"
 	"github.com/piplabs/story/client/app/upgrades/v_1_2_0"
+	"github.com/piplabs/story/client/app/upgrades/v_1_8_1"
 	"github.com/piplabs/story/client/app/upgrades/virgil"
 	"github.com/piplabs/story/lib/errors"
 	"github.com/piplabs/story/lib/netconf"
@@ -28,6 +30,8 @@ var (
 		polybius.Upgrade,
 		terence.Upgrade,
 		horace.Upgrade,
+		v_1_8_1.Upgrade,
+		frontinus.Upgrade,
 	}
 	// Forks are for hard forks that breaks backward compatibility.
 	Forks = []upgrades.Fork{
@@ -36,6 +40,8 @@ var (
 		polybius.Fork,
 		terence.Fork,
 		horace.Fork,
+		v_1_8_1.Fork,
+		frontinus.Fork,
 	}
 )
 
@@ -145,6 +151,12 @@ func GetUpgradeHeight(ctx sdk.Context, upgradeName string, fallbackHeight int64)
 
 	case netconf.Horace:
 		return horace.GetUpgradeHeight(ctx)
+
+	case netconf.V181:
+		return v_1_8_1.GetUpgradeHeight(ctx)
+
+	case netconf.Frontinus:
+		return frontinus.GetUpgradeHeight(ctx)
 
 	default:
 		// no dynamic resolver → use fallback (static height)

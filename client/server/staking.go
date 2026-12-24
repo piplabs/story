@@ -830,7 +830,7 @@ func (s *Server) GetRewardsTokenByDelegatorAddress(req *getRewardsTokenByDelegat
 			return nil, err
 		}
 
-		rewardsToken := val.RewardsTokensFromRewardsShares(delResp.Delegation.RewardsShares)
+		rewardsToken := val.RewardsTokensFromRewardsSharesZeroSafe(delResp.Delegation.RewardsShares)
 		delRewardsToken = append(delRewardsToken, DelegationRewardsToken{
 			ValidatorOperatorAddress: evmOperatorAddress,
 			RewardsToken:             rewardsToken,
@@ -882,7 +882,7 @@ func (s *Server) GetTotalRewardsTokenByDelegatorAddress(r *http.Request) (resp a
 				return nil, err
 			}
 
-			rewardsToken := val.RewardsTokensFromRewardsShares(delResp.Delegation.RewardsShares)
+			rewardsToken := val.RewardsTokensFromRewardsSharesZeroSafe(delResp.Delegation.RewardsShares)
 			totalRewardsToken = totalRewardsToken.Add(rewardsToken)
 		}
 
